@@ -1,0 +1,63 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    # The Vikunja and PostgreSQL versions under test are spread across
+    # the platform matrix so the scenario covers the minimum (Vikunja
+    # 1, PostgreSQL 16) and the maximum (Vikunja 2, PostgreSQL 19)
+    # supported versions.
+    molecule_vikunja_versions:
+      debian11: 1
+      debian12: 2
+      debian13: 1
+      ubuntu2204: 2
+      ubuntu2404: 1
+      ubuntu2604: 2
+    molecule_postgresql_versions:
+      debian11: 16
+      debian12: 17
+      debian13: 18
+      ubuntu2204: 16
+      ubuntu2404: 18
+      ubuntu2604: 19
+    vikunja_install_method: docker
+    vikunja_version: "{{ molecule_vikunja_versions[inventory_hostname] }}"
+    vikunja_postgresql_version: "{{ molecule_postgresql_versions[inventory_hostname] }}"
+    # Required: Vikunja refuses to start when CORS is enabled (the
+    # default) and service.publicurl is not set.
+    vikunja_public_url: https://vikunja.example.com
+    # Fake values used only for the molecule run; real deployments must
+    # supply secrets from ansible-vault.
+    vikunja_database_password: fake-molecule-db-password-not-a-secret
+    vikunja_jwt_secret: fake-molecule-jwt-secret-not-a-secret
+    # The inner dockerd uses a dedicated bridge subnet to avoid
+    # clashing with the outer container network, and iptables is
+    # enabled so the published port works via DNAT.
+    docker_options: '--bip=10.210.0.1/24'
+    docker_iptables_enabled: true
+    # Every molecule run starts with empty image stores in the inner
+    # docker daemons (anonymous /var/lib/docker volumes), so the stack
+    # images would be re-pulled through the Docker Desktop VM by each
+    # of the six platform containers on every run. A local registry
+    # mirror on the host serves them at local speed; the one-time host
+    # setup and the automatic seeding live in the README "Testing"
+    # section and in prepare.yml. The inner dockerd reaches the mirror
+    # through the default bridge gateway; override with
+    # MOLECULE_REGISTRY_HOST where that is not routable (e.g.
+    # host.docker.internal:5000).
+    molecule_registry_host: >-
+      {{ lookup('ansible.builtin.env', 'MOLECULE_REGISTRY_HOST')
+         | default('172.17.0.1:5000', true) }}
+    docker_registry_mirrors:
+      - "http://{{ molecule_registry_host }}"
+    docker_insecure_registries:
+      - "{{ molecule_registry_host }}"
+    # The docker-ce repository for Ubuntu 26.04 (resolute) ships only
+    # the 29.x series, so the pinned default version of gudron.docker
+    # is unavailable there and the latest packages are used instead.
+    docker_version: >-
+      {{ 'latest' if ansible_facts['distribution_release'] == 'resolute'
+         else '28.3' }}
+  roles:
+    - role: gudron.vikunja

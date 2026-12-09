@@ -1,0 +1,93 @@
+---
+dependency:
+  name: galaxy
+driver:
+  name: docker
+# The galaxy prerun would install the requirements.yml pins into the
+# molecule cache; the scenario instead resolves the child roles from
+# the sibling checkouts via ANSIBLE_ROLES_PATH below, so the prerun
+# is disabled.
+prerun: false
+platforms:
+  # geerlingguy images are multi-arch (amd64+arm64) and boot systemd.
+  #
+  # All containers share one network. Its MTU defaults to 1400 because
+  # Docker Desktop on macOS (especially behind a VPN) stalls on large
+  # HTTP transfers with the default 1500; override with the
+  # MOLECULE_DOCKER_MTU environment variable when the local network
+  # handles full-size frames fine.
+  #
+  # Debian 11 (bullseye) is intentionally absent from the platform
+  # list: PGDG no longer publishes a bullseye-pgdg suite, so the
+  # PostgreSQL server required by the app method cannot be installed
+  # there (documented in README).
+  - name: debian12
+    image: geerlingguy/docker-debian12-ansible
+    pre_build_image: &pre_build true
+    override_command: &override false
+    cgroupns_mode: &cgroupns host
+    volumes: &volumes
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    capabilities: &capabilities
+      - SYS_ADMIN
+    tmpfs: &tmpfs
+      - /run
+      - /tmp
+    docker_networks:
+      - name: vikunja-wrapper-app-net
+        driver_options:
+          com.docker.network.driver.mtu: ${MOLECULE_DOCKER_MTU:-1400}
+    networks: &networks
+      - name: vikunja-wrapper-app-net
+  - name: debian13
+    image: geerlingguy/docker-debian13-ansible
+    pre_build_image: *pre_build
+    override_command: *override
+    cgroupns_mode: *cgroupns
+    volumes: *volumes
+    capabilities: *capabilities
+    tmpfs: *tmpfs
+    networks: *networks
+  - name: ubuntu2204
+    image: geerlingguy/docker-ubuntu2204-ansible
+    pre_build_image: *pre_build
+    override_command: *override
+    cgroupns_mode: *cgroupns
+    volumes: *volumes
+    capabilities: *capabilities
+    tmpfs: *tmpfs
+    networks: *networks
+  - name: ubuntu2404
+    image: geerlingguy/docker-ubuntu2404-ansible
+    pre_build_image: *pre_build
+    override_command: *override
+    cgroupns_mode: *cgroupns
+    volumes: *volumes
+    capabilities: *capabilities
+    tmpfs: *tmpfs
+    networks: *networks
+  - name: ubuntu2604
+    image: geerlingguy/docker-ubuntu2604-ansible
+    pre_build_image: *pre_build
+    override_command: *override
+    cgroupns_mode: *cgroupns
+    volumes: *volumes
+    capabilities: *capabilities
+    tmpfs: *tmpfs
+    networks: *networks
+provisioner:
+  name: ansible
+  # Serializing package downloads keeps the Docker Desktop NAT table
+  # from being exhausted by parallel apt connections on hosts with
+  # flaky container networking.
+  config_options:
+    defaults:
+      forks: 3
+  env:
+    # Absolute paths to the sibling checkouts that provide the roles
+    # used by converge: the vikunja child roles, the gudron.postgresql
+    # ecosystem and gudron.docker. Override ANSIBLE_ROLES_PATH to point
+    # at your own checkouts.
+    ANSIBLE_ROLES_PATH: "${ANSIBLE_ROLES_PATH:-/Users/gudron/workspaces/ansible-looma/projects/management/source:/Users/gudron/workspaces/ansible-looma/projects/postgresql/source:/Users/gudron/workspaces/ansible-looma/projects/virtualization/source}"  # yamllint disable-line rule:line-length
+verifier:
+  name: ansible

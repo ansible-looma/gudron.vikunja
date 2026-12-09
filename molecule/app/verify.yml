@@ -1,0 +1,92 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    # Must match the values used in converge.yml.
+    verify_config_dest: /opt/vikunja/config
+    verify_database_password: fake-molecule-db-password-not-a-secret
+    verify_version: '2.8.0'
+  tasks:
+    # The systemd module cannot query a unit's state without enforcing
+    # it, so verification uses read-only systemctl queries.
+    - name: Check that the Vikunja service is active  # noqa: command-instead-of-module
+      ansible.builtin.command: systemctl is-active vikunja.service
+      register: verify_service_active
+      changed_when: false
+      failed_when: false
+
+    - name: Check that the Vikunja service is enabled  # noqa: command-instead-of-module
+      ansible.builtin.command: systemctl is-enabled vikunja.service
+      register: verify_service_enabled
+      changed_when: false
+      failed_when: false
+
+    - name: Assert that the Vikunja service is active and enabled
+      ansible.builtin.assert:
+        that:
+          - verify_service_active.stdout == 'active'
+          - verify_service_enabled.stdout == 'enabled'
+        fail_msg: >-
+          The Vikunja service is not active and enabled
+          (active: '{{ verify_service_active.stdout }}',
+          enabled: '{{ verify_service_enabled.stdout }}').
+        quiet: true
+
+    - name: Check generated and deployed configuration file checksums
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      register: verify_config_stats
+      loop:
+        - "{{ verify_config_dest }}/config.yml"
+        - /etc/vikunja/config.yml
+
+    - name: Assert that the deployed configuration matches the generated file
+      ansible.builtin.assert:
+        that:
+          - verify_config_stats.results[0].stat.checksum
+            == verify_config_stats.results[1].stat.checksum
+        fail_msg: >-
+          The deployed configuration file /etc/vikunja/config.yml
+          differs from the generated one in {{ verify_config_dest }}.
+        quiet: true
+
+    - name: Connect as the Vikunja database user over TCP
+      community.postgresql.postgresql_query:
+        login_db: vikunja
+        login_host: localhost
+        login_user: vikunja
+        login_password: "{{ verify_database_password }}"
+        query: SELECT current_user
+      register: verify_db_connection
+      no_log: true
+
+    - name: Assert that the Vikunja database user connected as itself
+      ansible.builtin.assert:
+        that:
+          - verify_db_connection.query_result[0].current_user == 'vikunja'
+        fail_msg: 'Connecting as the Vikunja database user failed.'
+        quiet: true
+
+    # The API info endpoint reports the running version; reaching it
+    # proves that the service started, connected to the database and
+    # applied its migrations.
+    - name: Query the Vikunja API info endpoint
+      ansible.builtin.uri:
+        url: http://localhost:3456/api/v1/info
+        status_code: 200
+      register: verify_api
+      retries: 12
+      delay: 5
+      until: verify_api.status == 200
+      changed_when: false
+
+    - name: Assert that the running Vikunja version matches the requested one
+      ansible.builtin.assert:
+        that:
+          - verify_api.json.version is match('^v?' ~ verify_version ~ '([-+].*)?$')
+        fail_msg: >-
+          Expected Vikunja {{ verify_version }}, got
+          '{{ verify_api.json.version }}'.
+        quiet: true

@@ -1,0 +1,14 @@
+---
+- name: Run preflight checks
+  ansible.builtin.include_tasks: 'preflight.yml'
+
+- name: Generate the Vikunja configuration
+  ansible.builtin.include_tasks: 'config.yml'
+
+- name: Install Vikunja with the app method
+  ansible.builtin.include_tasks: 'app.yml'
+  when: vikunja_install_method == 'app'
+
+- name: Install Vikunja with the docker method
+  ansible.builtin.include_tasks: 'docker.yml'
+  when: vikunja_install_method == 'docker'

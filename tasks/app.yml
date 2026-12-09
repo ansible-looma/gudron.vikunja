@@ -1,0 +1,37 @@
+---
+# The database is provisioned before Vikunja is installed: the app
+# method of the gudron.postgresql wrapper installs the PostgreSQL
+# server from the PGDG apt repository and creates the Vikunja database
+# and user through the local unix socket (peer authentication), so no
+# superuser password is needed here. Every wrapper-owned input is
+# mapped explicitly into the postgresql_* namespace; the variable names
+# differ from the vikunja_* ones, so no recursion is possible.
+# Consumers tune the child roles directly via their other variables
+# (standard Ansible variable precedence applies).
+- name: 'App : Set up the local PostgreSQL server with the Vikunja database'
+  ansible.builtin.include_role:
+    name: gudron.postgresql
+  vars:
+    postgresql_config_dest: "{{ vikunja_postgresql_config_dest }}"
+    postgresql_databases:
+      - name: "{{ vikunja_database_name }}"
+        owner: "{{ vikunja_database_user }}"
+    postgresql_install_method: app
+    postgresql_users:
+      - name: "{{ vikunja_database_user }}"
+        password: "{{ vikunja_database_password }}"
+        role_attr_flags: LOGIN
+        databases:
+          - "{{ vikunja_database_name }}"
+    postgresql_version: "{{ vikunja_postgresql_version }}"
+
+# Every wrapper-owned input is mapped explicitly into the child role's
+# vikunja_app_* namespace: the configuration source directory and the
+# release version (validated as a full semantic version by the
+# preflight checks).
+- name: 'App : Install Vikunja from the official binary release'
+  ansible.builtin.include_role:
+    name: gudron.vikunja_app
+  vars:
+    vikunja_app_config_dest: "{{ vikunja_config_dest }}"
+    vikunja_app_version: "{{ vikunja_version | string }}"

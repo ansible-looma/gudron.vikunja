@@ -1,0 +1,75 @@
+---
+# Root directory with the generated Vikunja configuration files. The
+# wrapper maps it into the config role output directory and into the
+# configuration source inputs of both installation-method roles.
+vikunja_config_dest: /opt/vikunja/config
+
+# PostgreSQL host Vikunja connects to. Defaults to localhost for the
+# app method (locally installed server) and to the compose service
+# name 'postgresql' for the docker method (resolved inside the compose
+# stack network).
+vikunja_database_host: >-
+  {{ 'postgresql' if vikunja_install_method == 'docker' else 'localhost' }}
+
+# Database Vikunja uses. For the app method it is created by the
+# gudron.postgresql role; for the docker method it is created by the
+# container entrypoint from the generated env file.
+vikunja_database_name: vikunja
+
+# Database user password. NEVER set a real value here — fill it from
+# ansible-vault in your inventory (see README.md). Required: the app
+# method creates the database user with it, the docker method passes
+# it to the containers through the generated env files.
+vikunja_database_password: ''
+
+# Database user Vikunja uses. Created the same way as the database
+# (see vikunja_database_name).
+vikunja_database_user: vikunja
+
+# Installation method: 'app' (local binary release with a locally
+# installed PostgreSQL) or 'docker' (docker-compose stack with a
+# containerized PostgreSQL).
+vikunja_install_method: app
+
+# JWT signing secret. NEVER set a real value here — fill it from
+# ansible-vault in your inventory (see README.md). Required: without
+# it Vikunja generates a random secret at every startup, which
+# invalidates all sessions on restart.
+vikunja_jwt_secret: ''
+
+# Directory with the generated PostgreSQL configuration files. For the
+# docker method it is the output directory of gudron.postgresql_config
+# consumed by gudron.vikunja_docker; for the app method it is the
+# coordination point of the gudron.postgresql role.
+vikunja_postgresql_config_dest: /opt/postgresql/config
+
+# pg_hba.conf rules of the containerized PostgreSQL (docker method).
+# The postgres image entrypoint provisions the superuser and the
+# initial database over the unix socket without a password, so local
+# connections must be trust while the superuser is not the postgres OS
+# user; host connections (Vikunja, checks) use scram-sha-256.
+vikunja_postgresql_hba_rules:
+  - type: local
+    database: all
+    user: all
+    method: trust
+  - type: host
+    database: all
+    user: all
+    address: 0.0.0.0/0
+    method: scram-sha-256
+
+# Major PostgreSQL version. Supported values: 16, 17, 18, 19.
+# Anything else fails validation.
+vikunja_postgresql_version: 17
+
+# Public URL Vikunja is reachable at (service.publicurl). Required:
+# Vikunja refuses to start when CORS is enabled (the default) and no
+# public URL is set. Must start with http:// or https://.
+vikunja_public_url: ''
+
+# Vikunja version. The app method requires a full release version
+# (e.g. '2.8.0') — the binary of that exact release is downloaded;
+# the docker method uses the major component as the image tag.
+# Supported major versions: 1, 2.
+vikunja_version: '2.8.0'

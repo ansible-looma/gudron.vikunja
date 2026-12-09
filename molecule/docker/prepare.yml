@@ -1,0 +1,159 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # The geerlingguy/docker-debian11-ansible image still points at
+    # deb.debian.org/debian-security, whose bullseye pool has been
+    # moved to archive.debian.org; without this the package installs
+    # fail with 404 errors.
+    - name: Point the bullseye security repository at the archive
+      ansible.builtin.replace:
+        path: /etc/apt/sources.list
+        regexp: '^deb http://deb\.debian\.org/debian-security'
+        replace: 'deb http://archive.debian.org/debian-security'
+      when: ansible_facts['distribution_release'] == 'bullseye'
+
+    # The retry loop guards against transient mirror/network failures.
+    - name: Install pip
+      ansible.builtin.apt:
+        name: python3-pip
+        state: present
+        update_cache: true
+      register: molecule_prepare_pip
+      retries: 3
+      delay: 15
+      until: molecule_prepare_pip is succeeded
+
+    # Docker CE 29 (the only series available for Ubuntu 26.04) uses
+    # the containerd image store by default, whose overlayfs
+    # snapshotter cannot convert whiteouts inside this
+    # Docker-in-Docker setup; the classic image store is enabled
+    # instead.
+    - name: Ensure the Docker configuration directory exists
+      ansible.builtin.file:
+        path: /etc/docker
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      when: ansible_facts['distribution_release'] == 'resolute'
+
+    - name: Disable the containerd image store
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          {
+            "features": {
+              "containerd-snapshotter": false
+            }
+          }
+      when: ansible_facts['distribution_release'] == 'resolute'
+
+    # community.docker modules require the Docker SDK for Python >= 5.0
+    # on the target; the packages shipped by some supported platforms
+    # are too old, so the SDK is installed with pip. The
+    # break-system-packages flag is required on PEP 668 platforms
+    # (their pip is new enough to know it) and omitted elsewhere.
+    - name: Install the Docker SDK for Python
+      ansible.builtin.pip:
+        name: docker>=5.0.0,<8.0.0
+        extra_args: >-
+          {{ '--break-system-packages'
+             if ansible_facts['distribution_release'] in
+             ['bookworm', 'trixie', 'noble', 'resolute'] else '' }}
+
+# Seed the local registry mirror (test-environment optimization only,
+# see README "Testing"). The mirror runs on the molecule host, so this
+# play targets localhost. It is idempotent and no-ops with a warning
+# when the registry is not reachable; the inner dockerd then falls
+# back to direct docker.io pulls.
+- name: Seed the local registry mirror
+  hosts: localhost
+  gather_facts: false
+  become: false
+  vars:
+    # Host-side endpoint of the mirror (where prepare pushes to).
+    # MOLECULE_REGISTRY_ENDPOINT overrides it, for example when the
+    # registry is published on a non-default port.
+    molecule_registry_endpoint: >-
+      {{ lookup('ansible.builtin.env', 'MOLECULE_REGISTRY_ENDPOINT')
+         | default('http://localhost:5000', true) }}
+    # repository is the path inside the mirror: official images live
+    # under the library/ namespace so the mirror lookups of the inner
+    # docker daemons hit them.
+    molecule_registry_images:
+      - name: postgres
+        repository: library/postgres
+        tags:
+          - '16'
+          - '17'
+          - '18'
+          - '19'
+      - name: vikunja/vikunja
+        repository: vikunja/vikunja
+        tags:
+          - '1'
+          - '2'
+  tasks:
+    # The registry mirror proxies Docker Hub
+    # (REGISTRY_PROXY_REMOTEURL), so official images must live under
+    # the library/ namespace for the mirror lookups of the inner
+    # docker daemons to hit them.
+    - name: Check whether the local registry mirror is reachable
+      ansible.builtin.uri:
+        url: "{{ molecule_registry_endpoint }}/v2/"
+        status_code: 200
+      register: molecule_registry_probe
+      failed_when: false
+      changed_when: false
+
+    - name: Warn when the local registry mirror is unreachable
+      ansible.builtin.debug:
+        msg: >-
+          Local registry mirror {{ molecule_registry_endpoint }} is not
+          reachable; skipping the seed (inner dockerd pulls fall back
+          to docker.io). See README "Testing" for the one-time registry
+          setup.
+      when: molecule_registry_probe.status | default(-1) != 200
+
+    - name: Pull the stack images on the host
+      community.docker.docker_image:
+        name: "{{ item.0.name }}"
+        tag: "{{ item.1 }}"
+        source: pull
+      loop: "{{ molecule_registry_images | subelements('tags') }}"
+      when: molecule_registry_probe.status | default(-1) == 200
+
+    - name: Check which image tags are missing from the mirror
+      ansible.builtin.uri:
+        url: >-
+          {{ molecule_registry_endpoint }}/v2/{{ item.0.repository }}/manifests/{{ item.1 }}
+        method: HEAD
+        headers:
+          Accept: >-
+            application/vnd.oci.image.index.v1+json,
+            application/vnd.docker.distribution.manifest.list.v2+json,
+            application/vnd.docker.distribution.manifest.v2+json
+      loop: "{{ molecule_registry_images | subelements('tags') }}"
+      register: molecule_registry_manifests
+      failed_when: false
+      changed_when: false
+      when: molecule_registry_probe.status | default(-1) == 200
+
+    - name: Push missing image tags into the mirror
+      community.docker.docker_image:
+        name: "{{ item.item.0.name }}"
+        tag: "{{ item.item.1 }}"
+        repository: >-
+          {{ molecule_registry_endpoint | urlsplit('hostname') }}:
+          {{ molecule_registry_endpoint | urlsplit('port') }}/{{ item.item.0.repository }}
+        source: pull
+        push: true
+      loop: "{{ molecule_registry_manifests.results }}"
+      when:
+        - molecule_registry_probe.status | default(-1) == 200
+        - item.status | default(-1) != 200

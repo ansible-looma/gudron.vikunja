@@ -1,0 +1,48 @@
+---
+roles:
+  - name: gudron.vikunja_config
+    scm: git
+    src: 'https://github.com/ansible-looma/gudron.vikunja_config.git'
+    version: '22f35056ca5ee2f1a3175ef5590f81ceaf8328ce'
+
+  - name: gudron.vikunja_app
+    scm: git
+    src: 'https://github.com/ansible-looma/gudron.vikunja_app.git'
+    version: '4ea481678e81ea326444a285a12bff6ea21f3f31'
+
+  - name: gudron.vikunja_docker
+    scm: git
+    src: 'https://github.com/ansible-looma/gudron.vikunja_docker.git'
+    version: '8a92ad2a11dc9ed62e4df297ecaa72f08ca87298'
+
+  - name: gudron.postgresql
+    scm: git
+    src: 'https://github.com/ansible-looma/gudron.postgresql.git'
+    version: '46ee4e32726b4adfb50e9b475c47e4285015f39d'
+
+  - name: gudron.postgresql_config
+    scm: git
+    src: 'https://github.com/ansible-looma/gudron.postgresql_config.git'
+    version: '939dc417ac0b0a880edcb296df2fd72d077384b4'
+
+  - name: gudron.postgresql_app
+    scm: git
+    src: 'https://github.com/ansible-looma/gudron.postgresql_app.git'
+    version: '0a485ebd371bad1cd4bd5e27a911f110737ba759'
+
+  - name: gudron.postgresql_docker
+    scm: git
+    src: 'https://github.com/ansible-looma/gudron.postgresql_docker.git'
+    version: '1843a3e8e39ded7dca081ddd4dffba8161671cdc'
+
+  - name: gudron.docker
+    scm: git
+    src: 'https://github.com/gudron/gudron.docker.git'
+    version: 'e1d01dc5ab53e584549ac8d65e32f7118a3d7320'
+
+collections:
+  - name: community.postgresql
+    version: '5.1.4'
+
+  - name: community.docker
+    version: '5.4.1'

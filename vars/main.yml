@@ -1,0 +1,19 @@
+---
+# Values validated by the assertions in tasks/preflight.yml.
+vikunja__supported_install_methods:
+  - app
+  - docker
+
+vikunja__supported_postgresql_versions:
+  - 16
+  - 17
+  - 18
+  - 19
+
+vikunja__supported_vikunja_versions:
+  - 1
+  - 2
+
+# Major component of vikunja_version, mapped into the config role
+# input and into the docker image tags of the docker method role.
+vikunja__version_major: "{{ vikunja_version | string | split('.') | first | int }}"

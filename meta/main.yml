@@ -1,0 +1,39 @@
+---
+galaxy_info:
+  role_name: vikunja
+  namespace: gudron
+  author: gudron
+  description: >-
+    Wrapper role that installs Vikunja on Debian/Ubuntu either from the
+    official binary release with a locally provisioned PostgreSQL
+    (app method) or as a docker-compose stack with a containerized
+    PostgreSQL (docker method). Orchestrates the gudron.vikunja_config,
+    gudron.vikunja_app and gudron.vikunja_docker roles plus the
+    gudron.postgresql ecosystem: validates the inputs, generates the
+    configuration and delegates to the chosen installation method.
+  license: MIT
+  min_ansible_version: '2.15'
+  platforms:
+    - name: Debian
+      versions:
+        - bullseye
+        - bookworm
+        - trixie
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+        - resolute
+  galaxy_tags:
+    - vikunja
+    - productivity
+    - docker
+    - postgresql
+    - system
+
+# The child roles are orchestrated dynamically with include_role so the
+# method role can be selected conditionally at runtime; meta
+# dependencies would run unconditionally and cannot express that
+# choice. The child roles must simply be installed alongside this role
+# (see README.md and requirements.yml).
+dependencies: []

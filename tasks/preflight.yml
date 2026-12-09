@@ -1,0 +1,108 @@
+---
+- name: 'Preflight : Assert that the installation method is supported'
+  ansible.builtin.assert:
+    that:
+      - vikunja_install_method is string
+      - vikunja_install_method in vikunja__supported_install_methods
+    fail_msg: >-
+      Unsupported vikunja_install_method '{{ vikunja_install_method }}'.
+      Supported methods:
+      {{ vikunja__supported_install_methods | join(', ') }}.
+    quiet: true
+
+- name: 'Preflight : Assert that the Vikunja version is valid'
+  ansible.builtin.assert:
+    that:
+      - vikunja_version | string is match('^\d+(\.\d+\.\d+)?$')
+      - vikunja__version_major | int in vikunja__supported_vikunja_versions
+    fail_msg: >-
+      Unsupported vikunja_version '{{ vikunja_version }}'. Expected a
+      major version or a full release version (e.g. '2.8.0') with one
+      of the supported major components:
+      {{ vikunja__supported_vikunja_versions | map('string') | join(', ') }}.
+    quiet: true
+
+- name: 'Preflight : Assert that the PostgreSQL major version is supported'
+  ansible.builtin.assert:
+    that:
+      - vikunja_postgresql_version | int in vikunja__supported_postgresql_versions
+    fail_msg: >-
+      Unsupported vikunja_postgresql_version
+      '{{ vikunja_postgresql_version }}'. Supported major versions:
+      {{ vikunja__supported_postgresql_versions | map('string') | join(', ') }}.
+    quiet: true
+
+- name: 'Preflight : Assert that variable types are correct'
+  ansible.builtin.assert:
+    that:
+      - vikunja_config_dest is string and vikunja_config_dest | length > 0
+      - >-
+        vikunja_postgresql_config_dest is string
+        and vikunja_postgresql_config_dest | length > 0
+      - vikunja_database_host is string and vikunja_database_host | length > 0
+      - vikunja_database_name is string and vikunja_database_name | length > 0
+      - vikunja_database_user is string and vikunja_database_user | length > 0
+      - vikunja_public_url is string
+      - vikunja_postgresql_hba_rules is sequence
+        and vikunja_postgresql_hba_rules is not string
+    fail_msg: >-
+      Invalid variable types. vikunja_config_dest,
+      vikunja_postgresql_config_dest, vikunja_database_host,
+      vikunja_database_name and vikunja_database_user must be non-empty
+      strings, vikunja_public_url must be a string and
+      vikunja_postgresql_hba_rules must be a list of pg_hba.conf rules.
+      The vikunja_config_*, vikunja_app_* and vikunja_docker_* inputs
+      are validated by the child roles themselves.
+    quiet: true
+
+- name: 'Preflight : Assert that the secrets are set'
+  ansible.builtin.assert:
+    that:
+      - vikunja_database_password is string
+        and vikunja_database_password | length > 0
+      - vikunja_jwt_secret is string and vikunja_jwt_secret | length > 0
+    fail_msg: >-
+      vikunja_database_password and vikunja_jwt_secret must be set to
+      non-empty strings: the database user is created with the password
+      (app method) or the containers receive it through the generated
+      env files (docker method), and Vikunja generates a random JWT
+      secret at every startup (invalidating all sessions on restart)
+      when no secret is configured. Supply both from ansible-vault.
+    quiet: true
+  no_log: true
+
+- name: 'Preflight : Assert that the public URL is set'
+  ansible.builtin.assert:
+    that:
+      - vikunja_public_url is match('^https?://')
+    fail_msg: >-
+      vikunja_public_url must start with http:// or https://. Vikunja
+      refuses to start when CORS is enabled (the default) and
+      service.publicurl is not set.
+    quiet: true
+
+- name: 'Preflight : Assert that the app method uses a full release version'
+  ansible.builtin.assert:
+    that:
+      - vikunja_version | string is match('^\d+\.\d+\.\d+$')
+    fail_msg: >-
+      vikunja_install_method 'app' downloads the binary of an exact
+      release, so vikunja_version must be a full semantic version
+      without the leading 'v' (e.g. '2.8.0'), got
+      '{{ vikunja_version }}'.
+    quiet: true
+  when: vikunja_install_method == 'app'
+
+- name: 'Preflight : Assert that the docker method prerequisites are met'
+  ansible.builtin.assert:
+    that:
+      - vikunja_postgresql_hba_rules | length > 0
+    fail_msg: >-
+      vikunja_install_method 'docker' requires a non-empty
+      vikunja_postgresql_hba_rules: the containerized PostgreSQL has no
+      usable built-in rules (the image entrypoint provisions the
+      superuser over the unix socket without a password, so local
+      connections must be trust, and Vikunja connects over the stack
+      network with scram-sha-256).
+    quiet: true
+  when: vikunja_install_method == 'docker'

@@ -1,0 +1,44 @@
+---
+# The containerized PostgreSQL has no usable built-in pg_hba.conf
+# rules, so the wrapper owns them: the image entrypoint provisions the
+# superuser and the initial database over the unix socket without a
+# password (local trust), and Vikunja connects over the stack network
+# with scram-sha-256. listen_addresses is injected as a preset below
+# the user-supplied postgresql_config_parameters, so user values still
+# win on conflicts. Every wrapper-owned input is mapped explicitly into
+# the child role's postgresql_config_* namespace; consumers tune the
+# child role directly via its other postgresql_config_* variables.
+# The postgresql_admin_* / postgresql_database inputs are the
+# documented superuser/initial-database interface of
+# gudron.postgresql_config (used for the generated env file) and
+# intentionally keep their names.
+- name: 'Docker : Generate PostgreSQL configuration files for the container'  # noqa: var-naming[no-role-prefix]
+  ansible.builtin.include_role:
+    name: gudron.postgresql_config
+  vars:
+    postgresql_admin_password: "{{ vikunja_database_password }}"
+    postgresql_admin_user: "{{ vikunja_database_user }}"
+    postgresql_config_dest: "{{ vikunja_postgresql_config_dest }}"
+    postgresql_config_env_file_required: true
+    postgresql_config_hba_default_rules_enabled: false
+    postgresql_config_hba_rules: "{{ vikunja_postgresql_hba_rules }}"
+    postgresql_config_preset_parameters:
+      listen_addresses: '*'
+    postgresql_config_version: "{{ vikunja_postgresql_version }}"
+    postgresql_database: "{{ vikunja_database_name }}"
+
+# Every wrapper-owned input is mapped explicitly into the child role's
+# vikunja_docker_* namespace: versions and configuration source
+# directories. The child role pulls in gudron.docker as its own meta
+# dependency, so Docker is installed on the host when missing.
+# Consumers tune the child role directly via its other
+# vikunja_docker_* variables (standard Ansible variable precedence
+# applies).
+- name: 'Docker : Run the Vikunja stack with docker-compose'
+  ansible.builtin.include_role:
+    name: gudron.vikunja_docker
+  vars:
+    vikunja_docker_postgresql_config_dest: "{{ vikunja_postgresql_config_dest }}"
+    vikunja_docker_postgresql_version: "{{ vikunja_postgresql_version }}"
+    vikunja_docker_vikunja_config_dest: "{{ vikunja_config_dest }}"
+    vikunja_docker_vikunja_version: "{{ vikunja__version_major }}"

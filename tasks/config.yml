@@ -1,0 +1,26 @@
+---
+# The config role runs for both methods before the method role: the
+# generated config.yml (and the env file for the docker method) are
+# the inputs of the method roles. Every wrapper-owned input is mapped
+# explicitly into the child role's vikunja_config_* namespace: the
+# Vikunja major version, the public URL, the database connection
+# settings, the JWT secret and the env file requirement (forced for
+# the docker method, because the container receives its configuration
+# through VIKUNJA_* environment variables). The output directory is
+# not mapped: the wrapper coordination variable is named exactly like
+# the child input (vikunja_config_dest), so its value reaches the
+# child role directly. Consumers tune the child role directly via its
+# other vikunja_config_* variables.
+- name: 'Config : Generate Vikunja configuration files'
+  ansible.builtin.include_role:
+    name: gudron.vikunja_config
+  vars:
+    vikunja_config_database_host: "{{ vikunja_database_host }}"
+    vikunja_config_database_name: "{{ vikunja_database_name }}"
+    vikunja_config_database_password: "{{ vikunja_database_password }}"
+    vikunja_config_database_user: "{{ vikunja_database_user }}"
+    vikunja_config_env_file_required: >-
+      {{ vikunja_install_method == 'docker' }}
+    vikunja_config_jwt_secret: "{{ vikunja_jwt_secret }}"
+    vikunja_config_public_url: "{{ vikunja_public_url }}"
+    vikunja_config_version: "{{ vikunja__version_major }}"

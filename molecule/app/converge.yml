@@ -1,0 +1,17 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    vikunja_install_method: app
+    vikunja_version: '2.8.0'
+    vikunja_postgresql_version: 17
+    # Required: Vikunja refuses to start when CORS is enabled (the
+    # default) and service.publicurl is not set.
+    vikunja_public_url: https://vikunja.example.com
+    # Fake values used only for the molecule run; real deployments must
+    # supply secrets from ansible-vault.
+    vikunja_database_password: fake-molecule-db-password-not-a-secret
+    vikunja_jwt_secret: fake-molecule-jwt-secret-not-a-secret
+  roles:
+    - role: gudron.vikunja

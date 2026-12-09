@@ -1,0 +1,127 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    molecule_vikunja_versions:
+      debian11: 1
+      debian12: 2
+      debian13: 1
+      ubuntu2204: 2
+      ubuntu2404: 1
+      ubuntu2604: 2
+    molecule_postgresql_versions:
+      debian11: 16
+      debian12: 17
+      debian13: 18
+      ubuntu2204: 16
+      ubuntu2404: 18
+      ubuntu2604: 19
+    # Must match the fake values used in converge.yml.
+    molecule_database_password: fake-molecule-db-password-not-a-secret
+    molecule_jwt_secret: fake-molecule-jwt-secret-not-a-secret
+  tasks:
+    - name: Inspect the Vikunja container
+      community.docker.docker_container_info:
+        name: vikunja-vikunja
+      register: verify_vikunja_container
+
+    - name: Assert that the Vikunja container runs the requested image
+      ansible.builtin.assert:
+        that:
+          - verify_vikunja_container.exists
+          - verify_vikunja_container.container.State.Running
+          - >-
+            verify_vikunja_container.container.Config.Image
+            == 'vikunja/vikunja:'
+            ~ (molecule_vikunja_versions[inventory_hostname] | string)
+        quiet: true
+
+    - name: Inspect the PostgreSQL container
+      community.docker.docker_container_info:
+        name: vikunja-postgresql
+      register: verify_postgresql_container
+
+    - name: Assert that the PostgreSQL container runs the requested image
+      ansible.builtin.assert:
+        that:
+          - verify_postgresql_container.exists
+          - verify_postgresql_container.container.State.Running
+          - >-
+            verify_postgresql_container.container.Config.Image
+            == 'postgres:'
+            ~ (molecule_postgresql_versions[inventory_hostname] | string)
+        quiet: true
+
+    - name: Assert that the PostgreSQL container is healthy
+      ansible.builtin.assert:
+        that:
+          - >-
+            verify_postgresql_container.container.State.Health.Status
+            == 'healthy'
+        quiet: true
+
+    - name: Read the generated compose file
+      ansible.builtin.slurp:
+        path: /opt/vikunja/docker/docker-compose.yml
+      register: verify_compose_file
+
+    - name: Assert that the compose file has no secrets
+      ansible.builtin.assert:
+        that:
+          - molecule_database_password not in verify_compose_file.content | b64decode
+          - molecule_jwt_secret not in verify_compose_file.content | b64decode
+        quiet: true
+
+    - name: Stat the env files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /opt/vikunja/docker/env/vikunja.env
+        - /opt/vikunja/docker/env/postgresql.env
+      register: verify_env_files
+
+    - name: Assert that the env files are private
+      ansible.builtin.assert:
+        that:
+          - >-
+            verify_env_files.results | map(attribute='stat.mode')
+            | unique | list == ['0600']
+          - >-
+            verify_env_files.results | map(attribute='stat.pw_name')
+            | unique | list == ['root']
+        quiet: true
+
+    # The API info endpoint answers only after the service started,
+    # connected to the containerized database and applied its
+    # migrations.
+    - name: Query the Vikunja API through the published port
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3456/api/v1/info
+        status_code: 200
+      register: verify_api
+      retries: 12
+      delay: 5
+      until: verify_api.status == 200
+      changed_when: false
+
+    - name: Assert that the Vikunja API answers
+      ansible.builtin.assert:
+        that:
+          - verify_api.status == 200
+        quiet: true
+
+    - name: Connect to PostgreSQL from inside the stack network
+      ansible.builtin.command: >-
+        docker exec -e PGPASSWORD={{ molecule_database_password }}
+        vikunja-postgresql psql -h 127.0.0.1 -p 5432 -U vikunja -d vikunja
+        -tAc 'select 1'
+      changed_when: false
+      register: verify_psql
+      no_log: true
+
+    - name: Assert that the PostgreSQL query succeeded
+      ansible.builtin.assert:
+        that:
+          - verify_psql.stdout == '1'
+        quiet: true

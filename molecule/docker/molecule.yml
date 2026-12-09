@@ -1,0 +1,75 @@
+---
+# Docker-in-Docker scenario: every platform is a privileged,
+# systemd-enabled container (geerlingguy images) in which Docker is
+# installed by the gudron.docker role and the Vikunja compose stack is
+# started by the wrapper role.
+driver:
+  name: docker
+# The galaxy prerun would install the requirements.yml pins into the
+# molecule cache; the scenario instead resolves the child roles from
+# the sibling checkouts via ANSIBLE_ROLES_PATH below, so the prerun
+# is disabled.
+prerun: false
+platforms:
+  - name: debian11
+    image: geerlingguy/docker-debian11-ansible
+    pre_build_image: &pre_build true
+    privileged: &privileged true
+    cgroupns_mode: &cgroupns host
+    command: &command /lib/systemd/systemd
+    volumes: &volumes
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - /var/lib/docker
+    tmpfs: &tmpfs
+      - /run
+      - /tmp
+  - name: debian12
+    image: geerlingguy/docker-debian12-ansible
+    pre_build_image: *pre_build
+    privileged: *privileged
+    cgroupns_mode: *cgroupns
+    command: *command
+    volumes: *volumes
+    tmpfs: *tmpfs
+  - name: debian13
+    image: geerlingguy/docker-debian13-ansible
+    pre_build_image: *pre_build
+    privileged: *privileged
+    cgroupns_mode: *cgroupns
+    command: *command
+    volumes: *volumes
+    tmpfs: *tmpfs
+  - name: ubuntu2204
+    image: geerlingguy/docker-ubuntu2204-ansible
+    pre_build_image: *pre_build
+    privileged: *privileged
+    cgroupns_mode: *cgroupns
+    command: *command
+    volumes: *volumes
+    tmpfs: *tmpfs
+  - name: ubuntu2404
+    image: geerlingguy/docker-ubuntu2404-ansible
+    pre_build_image: *pre_build
+    privileged: *privileged
+    cgroupns_mode: *cgroupns
+    command: *command
+    volumes: *volumes
+    tmpfs: *tmpfs
+  - name: ubuntu2604
+    image: geerlingguy/docker-ubuntu2604-ansible
+    pre_build_image: *pre_build
+    privileged: *privileged
+    cgroupns_mode: *cgroupns
+    command: *command
+    volumes: *volumes
+    tmpfs: *tmpfs
+provisioner:
+  name: ansible
+  env:
+    # Absolute paths to the sibling checkouts that provide the roles
+    # used by converge: the vikunja child roles, the gudron.postgresql
+    # ecosystem and gudron.docker. Override ANSIBLE_ROLES_PATH to point
+    # at your own checkouts.
+    ANSIBLE_ROLES_PATH: "${ANSIBLE_ROLES_PATH:-/Users/gudron/workspaces/ansible-looma/projects/management/source:/Users/gudron/workspaces/ansible-looma/projects/postgresql/source:/Users/gudron/workspaces/ansible-looma/projects/virtualization/source}"  # yamllint disable-line rule:line-length
+verifier:
+  name: ansible
